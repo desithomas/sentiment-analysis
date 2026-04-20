@@ -1,34 +1,45 @@
 ---
-title: "Sentiment Analysis"
+title: "Sentiment Analysis: 10A"
 author: "Desiree Thomas, Denise Atherley, Kiera Griffiths"
 format: html
 editor: visual
 ---
 
-## Approach
+## Approach: 
+
+For this assignment, we were asked to work through the original code in Chapter 2 of the Text Mining with R textbook before then extending it with a new text work and lexicon.
+
+## Load these before you begin. Please install if you do not already have the packages:
+
+```{r}
+# Setup and Dependency Loading
+library(tidyverse)    # Core data manipulation and visualization
+library(tidytext)     # Text mining framework
+library(textdata)     # Access to sentiment lexicons (AFINN, NRC)
+library(janeaustenr)  # Austen corpus
+library(gutenbergr)   # Project Gutenberg corpus access
+library(lexicon)      # Advanced sentiment dictionaries (Jockers)
+library(wordcloud)    # Word cloud visualization
+library(reshape2)     # Required for comparison.cloud()
+library(scales)       # Formatting axes and labels (percents)
+```
 
 ### Methodology:
 
 For this assignment, we are going to reproduce the base example of Sentiment Analysis in Chapter 2 of *Text Mining with R*. We are going to use the following packages: tidytext, dplyr and stringr. The goal here is to use Tidy Text philosophy, which can be done through functions such as un_nest_tokens() and inner_join(). We will be reproducing the sentiment path of Jane Austen's novel and using the janeaustenr package to do so. We will also use the gutenbergr package to choose another work that has a significantly different tone. We will also perform a comparative validation to determine how much the lexicons agree by calculating the correlation between the sentiment scores that are produced by the different lexicons in the same segments to see where they diverge. Some of the data challenges that we anticipate is the potential sparsity of the lexicons. These lexicons are finite and many of the chosen words in the corpus may not exist in the lexicon. We will have to calculate the coverage rate to determine if the sentiment score that results will actually be representative of the text.
-## Step 1: 
-```{r}
-library(tidyverse)
-library(tidytext)
-library(textdata)
 
+## Step 1: Jane-Austen
+
+```{r}
 get_sentiments("afinn")
 ```
+
 ```{r}
 get_sentiments("bing")
 ```
-```{r}
-get_sentiments("nrc")
-```
 
 ```{r}
-library(janeaustenr)
-library(dplyr)
-library(stringr)
+get_sentiments("nrc")
 ```
 
 ```{r}
@@ -54,18 +65,16 @@ tidy_books %>%
   inner_join(nrc_joy) %>%
   count(word, sort = TRUE)
 ```
-```{r}
-library(tidyr)
 
+```{r}
 jane_austen_sentiment <- tidy_books %>% 
   inner_join(get_sentiments("bing")) %>%
   count(book, index = linenumber %/% 80, sentiment) %>% 
   pivot_wider(names_from = sentiment, values_from = n, values_fill = 0) %>% 
   mutate(sentiment = positive - negative)
 ```
-```{r}
-library(ggplot2)
 
+```{r}
 ggplot(jane_austen_sentiment, aes(index, sentiment, fill = book)) + 
   geom_col(show.legend = FALSE) + 
              facet_wrap(~book, ncol = 2, scales = "free_x")
@@ -152,8 +161,6 @@ custom_stop_words
 ```
 
 ```{r}
-library(wordcloud)
-
 tidy_books %>% 
   anti_join(stop_words) %>% 
   count(word) %>% 
@@ -161,8 +168,6 @@ tidy_books %>%
 ```
 
 ```{r}
-library(reshape2)
-
 tidy_books %>% 
   inner_join(get_sentiments("bing")) %>% 
   count(word, sentiment, sort = TRUE) %>% 
@@ -211,33 +216,233 @@ tidy_books %>%
   ungroup()
 ```
 
-## Step 2: 'The War of the Worlds'
+## Step 2: 'The War of the Worlds' Extension
 
-Here I am going to use the work War of the Worlds by H.G Wells to perform a sentiment analysis.
+Here I am going to use the work 'War of the Worlds' by H.G Wells to perform a sentiment analysis.
 
 ```{r}
-library(gutenbergr)
-
-#grab the text from the gutenbergr
+# Grab the text from gutenbergr & convert to tidy text
 wotw_tidy <- gutenberg_download(161) %>%
   mutate(linenumber = row_number(),
          chapter = cumsum(str_detect(text, regex("^chapter", ignore_case = TRUE)))) %>%
   unnest_tokens(word, text)
 
-#We are using the Loughran-McDonald lexicon as an extension for The War of The Worlds
+# Load the Jockers hash table for literary sentiment
+jockers_lex <- lexicon::hash_sentiment_jockers
+
+# Create a Loughran-McDonald baseline dataframe
 loughran_wotw <- wotw_tidy %>%
-  inner_join(get_sentiments("loughran")) %>%
+  inner_join(get_sentiments("loughran"), by = "word") %>%
   filter(sentiment %in% c("positive", "negative")) %>%
   mutate(method = "Loughran")
 
-# Comparison plot
+# Plot the Loughran baseline to prove the initial negative trajectory
 loughran_wotw %>%
   count(method, index = linenumber %/% 80, sentiment) %>%
   pivot_wider(names_from = sentiment, values_from = n, values_fill = 0) %>%
   mutate(sentiment = positive - negative) %>%
   ggplot(aes(index, sentiment)) +
   geom_col(fill = "midnightblue") +
-  labs(title = "Sentiment Path of 'War of the Worlds' (Loughran Lexicon)",
-       subtitle = "Using a technical lexicon for a Science Fiction corpus")
+  theme_minimal() +
+  labs(title = "Baseline Sentiment: 'War of the Worlds' (Loughran)",
+       subtitle = "Pre-cleaning trajectory using a financial/technical lexicon",
+       x = "Narrative Progress (80-line bins)",
+       y = "Net Sentiment Score")
 ```
+
+We can see from this initial exploration that the general sentiment of this title when using the Loughran-McDonald lexicon is majority negative sentiment trajectory throughout the plot of the book. In contrast, Pride and Prejudice leaned heavily towards a positive sentiment trajectory throughout its plot.
+
+Please note, that during our use of the Loughran-McDonald lexicon when reviewing the output and contrasting it with the context of the book, we noticed a descrepancy that did not make sense -- when calculating the intensity of despair within Well's book, it returned a positive sentiment trajectory. Upon further investigation, we realized that although Loughran-McDonald's lexicon dictionary 'hits' the words that appear in our text, it is built for accounting and finance and thus largely unable to pick up the narrative context or tone of our text it is being used on. Some of the words that Wells uses in his book match Loughran's "risk" vocabulary, thus for this sentiment analysis, we receive a negative general sentiment.
+
+However, a deeper look at standard word contributions reveals a significant amount of contextual noise. To combat this "noise", we removed specific words due to the context in which they are used within the science fiction narrative.
+
+Please note that later on we switch to the Jockers lexicon and compare it against Loughrans (out of curiosity).
+
+## Irrelevant words in Context
+
+```{r}
+
+wells_noise <- tibble(
+  word = c("miss", "well", "object", "like", "great", "good", "enough", "perfectly"),
+  lexicon = "custom"
+)
+
+# Run the tidy pipe with an anti_join to remove noise
+wotw_cleaned <- wotw_tidy %>%
+  anti_join(stop_words, by = "word") %>%
+  anti_join(wells_noise, by = "word") 
+
+# Plot Word Contribution with External Labels to show the noise is gone
+wotw_cleaned %>%
+  inner_join(get_sentiments("bing"), by = "word") %>%
+  count(word, sentiment, sort = TRUE) %>%
+  group_by(sentiment) %>%
+  mutate(percent = n / sum(n),
+         word = reorder(word, n)) %>%
+  slice_max(n, n = 15) %>%
+  ungroup() %>%
+  ggplot(aes(n, word, fill = sentiment)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = paste0(n, " (", percent(percent, accuracy = 0.1), ")")),
+            hjust = -0.1,      
+            size = 3.2,       
+            color = "gray20",  
+            fontface = "bold") +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.2))) +
+  facet_wrap(~sentiment, scales = "free_y") +
+  theme_minimal() +
+  labs(title = "Word Contribution (Cleaned Context)",
+       x = "Count (n)",
+       y = NULL)
+```
+
+
+# Jockers and Loughran Sentiment Trajectories
+
+Here is the sentiment trajectory plot after we applied the anti_join to remove the contextual noise. We will compare the literary Jockers lexicon against the financial Loughran-McDonald lexicon
+
+```{r}
+# Calculate Jockers Sentiment Trajectory 
+jockers_trajectory <- wotw_cleaned %>%
+  inner_join(jockers_lex, by = c("word" = "x")) %>%
+  group_by(index = linenumber %/% 100) %>%
+  summarise(sentiment = sum(y)) %>% 
+  mutate(lexicon = "Jockers")
+
+# Calculate Loughran Trajectory 
+loughran_trajectory <- wotw_cleaned %>%
+  inner_join(get_sentiments("loughran"), by = "word") %>%
+  filter(sentiment %in% c("positive", "negative")) %>%
+  mutate(score = ifelse(sentiment == "positive", 1, -1)) %>%
+  group_by(index = linenumber %/% 100) %>%
+  summarise(sentiment = sum(score)) %>%
+  mutate(lexicon = "Loughran")
+
+# Combine and Plot the Differences
+bind_rows(jockers_trajectory, loughran_trajectory) %>%
+  ggplot(aes(index, sentiment, color = lexicon)) +
+  geom_line(linewidth = 1, show.legend = FALSE) +
+  geom_smooth(method = "loess", se = FALSE, linetype = "dashed", color = "gray30") +
+  facet_wrap(~lexicon, scales = "free_y", ncol = 1) +
+  theme_minimal() +
+  labs(title = "Sentiment Trajectory after Contextual Cleaning",
+       subtitle = "Cleaned data excludes: miss, well, object, like, great, good, enough, perfectly",
+       x = "Narrative Progress (100-line bins)",
+       y = "Total Sentiment Score")
+```
+
+## Calculating Lexicon Coverage Rates 
+
+Here, we calculate the coverage rate to determine if the sentiment score that results is a better representation of the text
+
+```{r}
+# Gets the total number of words in the corpus
+total_wotw_words <- nrow(wotw_tidy)
+
+# Counts the Loughran matches
+loughran_matches <- wotw_tidy %>%
+  inner_join(get_sentiments("loughran"), by = "word") %>%
+  nrow()
+
+# Counts the Jockers matches
+jockers_matches <- wotw_tidy %>%
+  inner_join(jockers_lex, by = c("word" = "x")) %>%
+  nrow()
+
+# Defines the data pipeline
+coverage_rates <- tibble(
+  Lexicon = c("Loughran-McDonald", "Jockers"),
+  Matched_Words = c(loughran_matches, jockers_matches),
+  Total_Words = total_wotw_words,
+  Coverage_Percentage = c((loughran_matches / total_wotw_words) * 100, 
+                          (jockers_matches / total_wotw_words) * 100)
+)
+
+# Plots the Coverage Rates
+coverage_rates %>%
+  ggplot(aes(x = Lexicon, y = Coverage_Percentage / 100, fill = Lexicon)) +
+  geom_col(show.legend = FALSE, width = 0.5) +
+  geom_text(aes(label = percent(Coverage_Percentage / 100, accuracy = 0.1)), 
+            vjust = -0.8, 
+            size = 4.5, 
+            color = "gray20",
+            fontface = "bold") +
+  scale_y_continuous(labels = percent_format(), 
+                     expand = expansion(mult = c(0, 0.15))) +
+  scale_fill_manual(values = c("Jockers" = "steelblue", 
+                               "Loughran-McDonald" = "darkred")) +
+  theme_minimal() +
+  theme(axis.text.x = element_text(size = 12, face = "bold")) +
+  labs(title = "Lexicon Sparsity: Model Coverage in 'War of the Worlds'",
+       subtitle = "Percentage of total corpus words successfully mapped to a sentiment score",
+       x = "Sentiment Dictionary",
+       y = "Corpus Coverage Rate")
+```
+
+The resulting chart shows that Jockers has a significantly higher coverage rate than Loughran. Loughran's score is driven by a small subset of words that is is trained on, which led to a small coverage rate of 5.2% when compared to Jockers coverage rate of 11.8%.
+
+## Austen vs. Wells: The Inverted Valence Paradox 
+
+We wanted to demonstrate why The War of the Worlds (the extension) required customized data cleaning compared to the original analysis. To do this, we compared how a standard lexicon (Bing; used in the original Austen's example) interprets positive sentiment, using our two different texts.
+
+```{r}
+# Austen Data: Calculate the totals and percentages before slicing
+austen_positive <- tidy_books %>%
+  filter(book == "Emma") %>%
+  inner_join(get_sentiments("bing"), by = "word") %>%
+  filter(sentiment == "positive") %>%
+  count(word, sort = TRUE) %>%
+  mutate(total_positive = sum(n),               
+         percent = n / total_positive,          
+         Author = "Jane Austen (Emma)") %>%
+  slice_max(n, n = 10)
+
+# Wells Data: Calculate the totals and percentages before slicing
+wells_positive <- wotw_tidy %>%
+  inner_join(get_sentiments("bing"), by = "word") %>%
+  filter(sentiment == "positive") %>%
+  count(word, sort = TRUE) %>%
+  mutate(total_positive = sum(n),               
+         percent = n / total_positive,          
+         Author = "H.G. Wells (WotW)") %>%
+  slice_max(n, n = 10)
+
+# Combine and Plot with external labels (due to labels on the inside being cut off due to short bars)
+bind_rows(austen_positive, wells_positive) %>%
+  mutate(word = reorder_within(word, n, Author)) %>%
+  ggplot(aes(x = n, y = word, fill = Author)) +
+  geom_col(show.legend = FALSE) +
+  geom_text(aes(label = paste0(n, " (", percent(percent, accuracy = 0.1), ")")),
+            hjust = -0.1, 
+            size = 3.5, 
+            color = "gray20") +
+  scale_y_reordered() +
+  scale_x_continuous(expand = expansion(mult = c(0, 0.2))) + 
+  facet_wrap(~Author, scales = "free") +
+  scale_fill_manual(values = c("Jane Austen (Emma)" = "darkgreen", 
+                               "H.G. Wells (WotW)" = "darkred")) +
+  theme_minimal() +
+  labs(title = "The 'Inverted Valence' Paradox in Sentiment Analysis",
+       subtitle = "Labeled with raw count and percentage of total positive sentiment",
+       x = "Word Frequency",
+       y = NULL)
+```
+
+## Conclusion
+
+As our conclusion, the application of sentiment lexicons to H.G. Wells’s 'The War of the Worlds' revealed a stark contrast to the baseline Jane Austen example. This is primarily due to the domain mismatch (two very different genres) and the "inverted valence" paradox. Austen’s texts aligned with standard lexicons to produce intuitive sentiment trajectories which seemed heavily driven very "emotional" vocabulary. Wells’s science fiction narrative initially inflated the positive scores because his text used a pseudo-journalist narrator who used pseudo-journalistic words like "great" and "well" to describe catastrophic events. This required us to create a custom stop-word dictionary to mitigate the resulting contextual noise and correct the model's trajectory. Furthermore, though the Loughran-McDonald accounting lexicona seemingly accurate negative overall sentiment, our validation testing revealed this was due to extreme data sparsity (5.2%), as the model covered only a fraction of the text by flagging words as financial risks rather than indicators of narrative despair. Ultimately, our extension demonstrates that sentiment models are highly sensitive to the corpus' domain. If you do not include contextual feature engineering and coverage validation, raw lexicon scores can easily produce analytically false conclusions. Rather than simply accepting what the sentiment analysis gives you, you should consider the context to decide if it aligns with the output or if there may be a mistake or discrepancy behind it's output. Some "common sense" is required and you should always make sure that you understand the output. 
+
+An interesting additional use case for this may be in a book reccommendation engine. Perhaps, it could create a sentiment-trajectory of books that fit a "theme" or specific trajectory. Then depending on the recommendation engine, books could be matched to users based on the score given to a book. This would be similar to the movie-recommendation algorithm we used earlier in the semester. 
+
+## Citations 
+
+Google DeepMind. (2026). Gemini 3 Flash [Large language model].
+https://gemini.google.com. Accessed April 19th, 2026.
+
+APA 7th Edition Citation (Software/Packages): 
+
+Jane Austen Corpus: Silge, J. (2020). janeaustenr: Jane Austen's complete novels (Version 1.0.0) [Computer software]. CRAN. https://CRAN.R-project.org/package=janeaustenr
+
+H.G. Wells Corpus: Robinson, D. (2020). gutenbergr: Download and process public domain works from Project Gutenberg (Version 0.2.0) [Computer software]. CRAN. https://CRAN.R-project.org/package=gutenbergr
+
 
